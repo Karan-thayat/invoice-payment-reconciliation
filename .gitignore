@@ -9,3 +9,6 @@ __pycache__/
 /submission_*.zip
 /pack.py
 /llm.py
+/data/
+/answers_dev.json
+/demo/

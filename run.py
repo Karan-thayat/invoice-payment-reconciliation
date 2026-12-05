@@ -104,13 +104,21 @@ def run_solve(solve, data_dir, prices, llm):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--solve", default=os.path.join(HERE, "solve.py"))
-    ap.add_argument("--data", default=os.path.join(HERE, "data"))
-    ap.add_argument("--answers", default=os.path.join(HERE, "answers_dev.json"))
+    data_dir = os.path.join(HERE, "data")
+    answers_file = os.path.join(HERE, "answers_dev.json")
+    if not os.path.exists(data_dir) and not os.path.exists(answers_file):
+        data_dir = os.path.join(HERE, "demo", "data")
+        answers_file = os.path.join(HERE, "demo", "answers.json")
+    ap.add_argument("--data", default=data_dir)
+    ap.add_argument("--answers", default=answers_file)
     ap.add_argument("--prices", default=None)
     ap.add_argument("--misses", action="store_true")
     ap.add_argument("--json", action="store_true", help="print one JSON line only")
     ap.add_argument("--no-cache", action="store_true", help="ignore .llm_cache.jsonl (always pay)")
     a = ap.parse_args()
+    if not os.path.isdir(a.data) or not os.path.isfile(a.answers):
+        ap.error("Dataset or answers missing. Generate the sample with "
+                 "'python3 tests/synth.py demo 24 9' or supply --data and --answers.")
     prices = dict(DEFAULT_PRICES)
     if a.prices:
         prices.update(json.load(open(a.prices)))
