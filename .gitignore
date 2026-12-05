@@ -12,3 +12,5 @@ __pycache__/
 /data/
 /answers_dev.json
 /demo/
+/decisions.md
+/requirements.txt
