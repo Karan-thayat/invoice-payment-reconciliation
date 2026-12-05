@@ -7,3 +7,5 @@ __pycache__/
 .llm_cache.jsonl
 /transcripts/
 /submission_*.zip
+/pack.py
+/llm.py

@@ -20,7 +20,6 @@ from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from llm import LLM  # noqa: E402
 
 USD_INR = 85.0
 TIME_LIMIT_S = 300
@@ -115,11 +114,17 @@ def main():
     prices = dict(DEFAULT_PRICES)
     if a.prices:
         prices.update(json.load(open(a.prices)))
-    llm = LLM(cache_path=None if a.no_cache else os.path.join(HERE, ".llm_cache.jsonl"))
+    llm = None
+    if os.path.isfile(os.path.join(HERE, "llm.py")):
+        from llm import LLM
+        llm = LLM(cache_path=None if a.no_cache else os.path.join(HERE, ".llm_cache.jsonl"))
     answers = json.load(open(a.answers))
     result, elapsed, err = run_solve(load_solve(a.solve), a.data, prices, llm)
-    s, tags, misses = score(result, answers, prices, llm.spent_usd)
-    s.update(elapsed_s=round(elapsed, 1), error=err, **llm.summary())
+    usage = llm.summary() if llm is not None else {
+        "calls": 0, "tokens_in": 0, "tokens_out": 0, "spent_usd": 0.0, "billed_usd": 0.0
+    }
+    s, tags, misses = score(result, answers, prices, llm.spent_usd if llm is not None else 0.0)
+    s.update(elapsed_s=round(elapsed, 1), error=err, **usage)
     if a.json:
         print(json.dumps(s))
         return

@@ -1,32 +1,46 @@
 # Invoice Payment Reconciliation
 
-A Python engine that matches incoming bank payments to open invoices. It combines bank references, customer aliases, remittance emails, and settlement amounts to decide which invoices a payment covers. It returns two lists, `matches` for automatic reconciliation and `needs_review` for a person to check. Each bank transaction and invoice can appear in only one group.
+Kestrel matches incoming bank payments to open invoices and explains each decision. It handles transfers that settle several invoices, invoices paid in two installments, and payments that arrive short because of fees or exchange rates. The engine returns automatic matches and a queue for human review. Each bank transaction and invoice can appear in at most one group.
 
-For example, in the included Kestrel Supplies dataset, bank transaction `B0083` settles invoices `I0092`, `I0093`, and `I0094`. The transfer is ₹11.80 short of their combined total. The engine accepts the difference as a bank fee because the amount fits its fee rule, the bank line carries a reference, and the payer can be identified.
+For example, in the sample data, transfer `B0083` is ₹11.80 short of the total for invoices `I0092`, `I0093`, and `I0094`. The engine identifies the payer, finds a reference on the bank line, and checks that the difference fits its bank-fee rule. Those signals support settling all three invoices with one payment.
 
 ## Run the sample
 
-From the repository root, run the scorer with Python 3.11 or later. The engine uses the standard library and the sample works without an API key.
+From the repository root, use Python 3.11 or later. The sample runs offline with the standard library.
 
 ```bash
-python3 run.py --json
+python3 -m kestrel data                    # Show each decision and its evidence
+python3 run.py --json                      # Score the results against the sample answers
+python3 -m unittest discover -s tests -v   # Run the test suite
 ```
 
-On the included dataset with default prices and no model calls, the engine matched 100 payment groups automatically and sent five to review. All 105 groups agreed with the reference answers. The scorer reports the counts separately so you can see how much work still needs a reviewer.
+With default prices and no model calls, the engine matched 100 sample payment groups automatically and sent five to review. All 105 groups agreed with the reference answers in `answers_dev.json`.
 
-To inspect the evidence behind each decision, run the package from the repository root. It prints the bank and invoice IDs, the estimated confidence, and the reasons for each match or review decision.
+## Project architecture
 
-```bash
-python3 -m kestrel data
+The engine reads four CSV files from `data/` for bank transactions, customers, invoices, and exchange rates. It also reads customer emails from `data/remittances/`. [kestrel/engine.py](kestrel/engine.py) coordinates the following stages.
+
+```mermaid
+flowchart TD
+    records["Customers, invoices and FX rates"] --> ledger["ledger.py · index records"]
+    bank["Bank transactions"] --> parse["bankparse.py · identify payers and reversals"]
+    advice["Remittance emails and optional scans"] --> remit["remit.py · extract payment evidence"]
+    ledger --> parse
+    ledger --> remit
+    parse --> match["matching.py · propose and rank groups"]
+    remit --> match
+    rules["rules.py · check settlement amounts"] --> match
+    match --> policy["decide.py · compare match and review values"]
+    policy --> output["Automatic matches, review groups and decision reasons"]
 ```
 
-## How matching works
+## Why the engine works this way
 
-1. **Identify the payment.** The engine reads the bank statement, customer and invoice records, exchange rates, and remittance emails. It looks for payer names, invoice numbers, purchase orders, and transfer references. It also checks for reversals so a bounced payment does not settle an invoice.
-2. **Test possible settlements.** It checks individual invoices, groups of invoices paid by one transfer, and invoices paid in two installments. Amount checks account for bank fees, gateway deductions, foreign exchange spreads, and discounts explained in remittance advice.
-3. **Choose an action.** The engine weighs the evidence for competing groups, then compares the expected value of matching, requesting review, or leaving the payment open. You can change the cost of a wrong match or a review with `python3 run.py --prices prices.json`, where the JSON file overrides any of the default prices in `run.py`.
-
-Optional model-assisted extraction uses OpenRouter to read scanned payment advice and selected emails when `OPENROUTER_API_KEY` is set. Python rules check the extracted references and amounts against the ledger before making a decision.
+- **Keep financial checks reproducible.** Python rules check amounts, fees, discounts, and currency conversions against the ledger. An optional model client can extract references from scanned advice or selected emails. Its output goes through the same checks, and the engine limits the time and money spent on extraction.
+- **Bound the search for split and batch payments.** Customer identity, dates, and amount ranges narrow the invoice pool before the matcher tries combinations. This lets one transfer cover several invoices without trying every subset in the ledger.
+- **Weigh competing explanations.** Two customers can owe the same amount. The matcher combines payer aliases, invoice and purchase-order references, remittance evidence, and payment timing. It compares groups that compete for the same invoice or bank line before assigning confidence.
+- **Make review costs explicit.** The decision policy compares the expected value of accepting a group, requesting review, and leaving it unmatched. It selects the highest-value groups first and skips overlaps. To see how a different wrong-match penalty affects the review queue, run `python3 run.py --prices prices.json` with your own overrides.
+- **Give each rule a clear home.** Add a settlement behavior in [rules.py](kestrel/rules.py), adjust tolerances in [config.py](kestrel/config.py), or extend remittance parsing in [remit.py](kestrel/remit.py). The separation lets each change be tested against a small fixture.
 
 ## Use the engine from Python
 
@@ -34,18 +48,9 @@ Optional model-assisted extraction uses OpenRouter to read scanned payment advic
 from kestrel.engine import run
 
 result, details = run(data_dir="data", prices={}, llm=None)
-for group in result["needs_review"]:
-    print(group["bank_ids"], group["invoice_ids"])
+for decision in details["decisions"]:
+    if decision["action"] == "review":
+        print(decision["bank_ids"], decision["invoice_ids"], decision["why"])
 ```
 
-The `data/` directory shows the expected layout for your own inputs. It contains `bank.csv`, `invoices.csv`, `customers.csv`, `fx_rates.csv`, and a `remittances/` folder for emails and their attachments. The separate `answers_dev.json` file is used by the sample scorer.
-
-## Development
-
-The [kestrel package](kestrel/) contains the reconciliation engine. To add a settlement rule, start in `kestrel/rules.py`. Candidate generation and ranking live in `kestrel/matching.py`, and `kestrel/decide.py` applies the match and review policy. See the [design decisions](decisions.md) for the reasoning behind these choices.
-
-Run the engine’s tests from the repository root. They cover ambiguous payer names, batch and split payments, reversals, model failures, and how review costs affect decisions.
-
-```bash
-python3 -m unittest discover -s tests -v
-```
+Use `result["matches"]` and `result["needs_review"]` when you only need the grouped IDs. Use `details["decisions"]` for the estimated confidence and supporting evidence, and `details["report"]["excluded"]` to inspect bank lines set aside during parsing.
