@@ -22,7 +22,7 @@ from kestrel.decide import Policy  # noqa: E402
 from kestrel.engine import run  # noqa: E402
 from kestrel.remit import LLMRunner, email_json_to_text  # noqa: E402
 from kestrel.text import find_dates, find_money, to_paise  # noqa: E402
-from candidate_kit.solve import solve  # noqa: E402
+from solve import solve  # noqa: E402
 
 PRICES = {"correct_match": 500, "wrong_match": -2000, "review": -100,
           "review_was_right_bonus": 300, "llm_inr_multiplier": 100}

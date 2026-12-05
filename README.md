@@ -14,10 +14,10 @@ python3 run.py --json
 
 On the included dataset with default prices and no model calls, the engine matched 100 payment groups automatically and sent five to review. All 105 groups agreed with the reference answers. The scorer reports the counts separately so you can see how much work still needs a reviewer.
 
-To inspect the evidence behind each decision, run the modular implementation from its directory. It prints the bank and invoice IDs, the estimated confidence, and the reasons for each match or review decision.
+To inspect the evidence behind each decision, run the package from the repository root. It prints the bank and invoice IDs, the estimated confidence, and the reasons for each match or review decision.
 
 ```bash
-(cd kestrel_solution_code && python3 -m kestrel ../data)
+python3 -m kestrel data
 ```
 
 ## How matching works
@@ -31,9 +31,9 @@ Optional model-assisted extraction uses OpenRouter to read scanned payment advic
 ## Use the engine from Python
 
 ```python
-from solve import solve
+from kestrel.engine import run
 
-result = solve(data_dir="data", prices={}, llm=None)
+result, details = run(data_dir="data", prices={}, llm=None)
 for group in result["needs_review"]:
     print(group["bank_ids"], group["invoice_ids"])
 ```
@@ -42,10 +42,10 @@ The `data/` directory shows the expected layout for your own inputs. It contains
 
 ## Development
 
-The root `solve.py` contains the single-file engine. The modular version under [kestrel_solution_code/kestrel](kestrel_solution_code/kestrel/) separates parsing, settlement rules, candidate matching, and decision policy. [Design decisions](decisions.md) explains the trade-offs behind this approach.
+The [kestrel package](kestrel/) contains the reconciliation engine. To add a settlement rule, start in `kestrel/rules.py`. Candidate generation and ranking live in `kestrel/matching.py`, and `kestrel/decide.py` applies the match and review policy. See the [design decisions](decisions.md) for the reasoning behind these choices.
 
-Run the single-file engine’s tests from the repository root. They cover ambiguous payer names, batch and split payments, reversals, model failures, and how review costs affect decisions.
+Run the engine’s tests from the repository root. They cover ambiguous payer names, batch and split payments, reversals, model failures, and how review costs affect decisions.
 
 ```bash
-python3 -m unittest -v test_engine
+python3 -m unittest discover -s tests -v
 ```
